@@ -164,3 +164,6 @@ cython_debug/
 #.idea/
 # Local app data
 data/
+
+# MCP server
+mcp-server/node_modules/

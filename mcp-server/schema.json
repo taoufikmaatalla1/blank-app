@@ -1,0 +1,141 @@
+{
+ "tables": {
+  "products": {
+   "name": "TEXT",
+   "pack": "TEXT",
+   "sale_price": "REAL",
+   "unit_cost_usd": "REAL",
+   "freight_per_unit": "REAL",
+   "duty_pct": "REAL",
+   "referral_pct": "REAL",
+   "fba_fee": "REAL",
+   "ads_pct": "REAL",
+   "other_per_unit": "REAL",
+   "first_order_qty": "INTEGER",
+   "first_order_fixed": "REAL",
+   "asin": "TEXT",
+   "sku": "TEXT",
+   "notes": "TEXT"
+  },
+  "suppliers": {
+   "product_id": "INTEGER",
+   "name": "TEXT",
+   "url": "TEXT",
+   "contact": "TEXT",
+   "status": "TEXT",
+   "unit_price_usd": "REAL",
+   "moq": "INTEGER",
+   "lead_time_days": "INTEGER",
+   "trade_assurance": "INTEGER",
+   "years_on_alibaba": "INTEGER",
+   "rating": "REAL",
+   "notes": "TEXT",
+   "email": "TEXT",
+   "shipping_usd": "REAL",
+   "sample_cost_usd": "REAL",
+   "quote_date": "TEXT",
+   "alibaba_product_id": "TEXT"
+  },
+  "competitors": {
+   "product_id": "INTEGER",
+   "asin": "TEXT",
+   "title": "TEXT",
+   "price": "REAL",
+   "rating": "REAL",
+   "reviews": "INTEGER",
+   "bsr": "INTEGER",
+   "monthly_sales_est": "INTEGER",
+   "notes": "TEXT"
+  },
+  "orders": {
+   "product_id": "INTEGER",
+   "supplier_id": "INTEGER",
+   "order_date": "TEXT",
+   "qty": "INTEGER",
+   "unit_price_usd": "REAL",
+   "shipping_usd": "REAL",
+   "status": "TEXT",
+   "paid_gbp": "REAL",
+   "tracking": "TEXT",
+   "eta": "TEXT",
+   "notes": "TEXT",
+   "payment_method": "TEXT",
+   "alibaba_trade_id": "TEXT",
+   "payment_link": "TEXT",
+   "alibaba_status": "TEXT",
+   "paid_date": "TEXT"
+  },
+  "listings": {
+   "product_id": "INTEGER",
+   "title": "TEXT",
+   "bullets": "TEXT",
+   "description": "TEXT",
+   "search_terms": "TEXT",
+   "status": "TEXT"
+  },
+  "ads": {
+   "product_id": "INTEGER",
+   "campaign": "TEXT",
+   "daily_budget": "REAL",
+   "cpc": "REAL",
+   "conversion_rate": "REAL",
+   "keywords": "TEXT",
+   "status": "TEXT"
+  },
+  "checklist": {
+   "phase": "TEXT",
+   "step": "TEXT",
+   "done": "INTEGER",
+   "sort": "INTEGER"
+  },
+  "messages": {
+   "supplier_id": "INTEGER",
+   "product_id": "INTEGER",
+   "channel": "TEXT",
+   "to_address": "TEXT",
+   "subject": "TEXT",
+   "body": "TEXT",
+   "sent_at": "TEXT",
+   "status": "TEXT"
+  }
+ },
+ "supplier_statuses": [
+  "To contact",
+  "Message ready",
+  "Sent",
+  "Quote received",
+  "Sample ordered",
+  "Selected",
+  "Rejected"
+ ],
+ "order_statuses": [
+  "Draft",
+  "Awaiting payment",
+  "Paid",
+  "In production",
+  "Shipped",
+  "At Amazon FC",
+  "Cancelled"
+ ],
+ "payment_methods": [
+  "Alibaba Trade Assurance",
+  "PayPal link (Alibaba)",
+  "Bank transfer",
+  "Other"
+ ],
+ "default_settings": {
+  "store_name": "TASOH",
+  "marketplace": "amazon.co.uk",
+  "account_status": "Active, limited access",
+  "currency": "GBP",
+  "usd_per_gbp": 1.27,
+  "vat_registered": true,
+  "vat_rate": 0.2,
+  "default_fba_fee": 3.0,
+  "default_referral_pct": 0.15,
+  "default_freight_per_unit": 0.5,
+  "default_duty_pct": 0.04,
+  "default_ads_pct": 0.1,
+  "default_other_per_unit": 0.1
+ }
+}
