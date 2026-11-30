@@ -26,7 +26,9 @@ export async function createApp(env = process.env, { mailbox } = {}) {
   const store = await openStore(env);
   const mailCfg = mailConfig(env);
   const mail = mailbox ?? (mailCfg ? new Mailbox(mailCfg) : null);
-  const mailOpts = { mailbox: mail, mailDailyLimit: mailCfg?.dailyLimit ?? Number(env.MAIL_DAILY_LIMIT || 30) };
+  const mailOpts = { mailbox: mail, mailDailyLimit: mailCfg?.dailyLimit ?? Number(env.MAIL_DAILY_LIMIT || 30),
+    allowUnknownSenders: mailCfg ? mailCfg.allowUnknownSenders
+      : ["1", "true", "yes"].includes(String(env.MAIL_ALLOW_UNKNOWN_SENDERS || "").toLowerCase()) };
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1); // one proxy (Hostinger) in front: real client IPs for rate limiting

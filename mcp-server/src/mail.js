@@ -4,6 +4,9 @@
 //   SMTP_HOST (smtp.hostinger.com), SMTP_PORT (465)
 //   IMAP_HOST (imap.hostinger.com), IMAP_PORT (993)
 //   MAIL_FROM_NAME (store name), MAIL_DAILY_LIMIT (30 e-mails per day)
+//   MAIL_ALLOW_UNKNOWN_SENDERS (0): 1 lets the agent see e-mails from addresses that are not a
+//     recorded supplier. Keep 0 for a personal inbox such as a Gmail address.
+//   MAIL_SAVE_SENT (1, but 0 for Gmail, which already keeps sent mail): save a copy in "Sent".
 
 const MAX_TEXT = 8000;
 const MAX_ATTACHMENT_TEXT = 12000;
@@ -18,6 +21,10 @@ export function mailConfig(env = process.env) {
     smtp: { host: env.SMTP_HOST || "smtp.hostinger.com", port: Number(env.SMTP_PORT || 465) },
     imap: { host: env.IMAP_HOST || "imap.hostinger.com", port: Number(env.IMAP_PORT || 993) },
     dailyLimit: Number(env.MAIL_DAILY_LIMIT || 30),
+    allowUnknownSenders: ["1", "true", "yes"].includes(String(env.MAIL_ALLOW_UNKNOWN_SENDERS || "").toLowerCase()),
+    saveSent: env.MAIL_SAVE_SENT !== undefined
+      ? ["1", "true", "yes"].includes(String(env.MAIL_SAVE_SENT).toLowerCase())
+      : !/gmail\.com$/i.test(env.SMTP_HOST || ""),
   };
 }
 
@@ -83,7 +90,7 @@ export class Mailbox {
     };
     const info = await transport.sendMail(mail);
     // Keep a copy in the mailbox's Sent folder (SMTP alone does not), so the owner sees it in webmail.
-    try {
+    if (this.cfg.saveSent) try {
       const MailComposer = (await import("nodemailer/lib/mail-composer")).default;
       const raw = await new MailComposer({ ...mail, messageId: info.messageId }).compile().build();
       await this.#imap(async (client) => {

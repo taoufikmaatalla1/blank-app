@@ -58,7 +58,8 @@ const callErr = async (name, args) => (await c.callTool({ name, arguments: args 
 
 before(async () => {
   box = new FakeMailbox();
-  app = await createApp({ MCP_TOKEN: TOKEN, SQLITE_PATH: ":memory:", MAIL_DAILY_LIMIT: "2" }, { mailbox: box });
+  app = await createApp({ MCP_TOKEN: TOKEN, SQLITE_PATH: ":memory:", MAIL_DAILY_LIMIT: "2",
+    MAIL_ALLOW_UNKNOWN_SENDERS: "1" }, { mailbox: box });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   c = new Client({ name: "mail-test", version: "1" });
@@ -109,6 +110,29 @@ test("e-mail loop: send to the recorded address, read the PDF quote, record it",
   await call("send_email", { supplier_id: s.id, subject: "Samples", body: "Could you send samples?", reply_to_message_id: m.message_id });
   assert.equal(box.sent[1].inReplyTo, m.message_id);
   assert.match(await callErr("send_email", { supplier_id: s.id, subject: "Again", body: "x" }), /Daily limit/);
+});
+
+test("a personal inbox never shows e-mails from unknown senders", async () => {
+  const fake = new FakeMailbox();
+  fake.inbox.push(rawEmail({ from: "friend@family.fr", subject: "Dinner", id: "p1", text: "Private", pdf: quotePdf("x") }));
+  const priv = await createApp({ MCP_TOKEN: TOKEN, SQLITE_PATH: ":memory:" }, { mailbox: fake });
+  const srv = await new Promise((r) => { const s = priv.listen(0, () => r(s)); });
+  const cl = new Client({ name: "t", version: "1" });
+  await cl.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${srv.address().port}/mcp`),
+    { requestInit: { headers: { authorization: `Bearer ${TOKEN}` } } }));
+  const all = JSON.parse((await cl.callTool({ name: "read_inbox", arguments: {} })).content[0].text);
+  assert.equal(all.count, 0);
+  const r = await cl.callTool({ name: "read_inbox", arguments: { include_unknown_senders: true } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /personal inbox/);
+  await cl.close(); srv.close(); priv.close();
+});
+
+test("Gmail does not get a duplicate copy in Sent", async () => {
+  const { mailConfig } = await import("../src/mail.js");
+  assert.equal(mailConfig({ MAIL_ADDRESS: "a@gmail.com", MAIL_PASSWORD: "x", SMTP_HOST: "smtp.gmail.com" }).saveSent, false);
+  assert.equal(mailConfig({ MAIL_ADDRESS: "a@x.com", MAIL_PASSWORD: "x" }).saveSent, true);
+  assert.equal(mailConfig({ MAIL_ADDRESS: "a@x.com", MAIL_PASSWORD: "x" }).allowUnknownSenders, false);
 });
 
 test("without a mailbox the e-mail tools explain what is missing", async () => {

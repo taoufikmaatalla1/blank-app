@@ -59,7 +59,7 @@ function wrap(fn) {
   };
 }
 
-export function buildMcpServer(store, { mailbox = null, mailDailyLimit = 30 } = {}) {
+export function buildMcpServer(store, { mailbox = null, mailDailyLimit = 30, allowUnknownSenders = false } = {}) {
   const server = new McpServer(
     { name: "tasoh-seller", version: "1.0.0" },
     {
@@ -489,7 +489,8 @@ export function buildMcpServer(store, { mailbox = null, mailDailyLimit = 30 } = 
     inputSchema: {
       supplier_id: z.number().int().optional().describe("Only this supplier's e-mails"),
       since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, default 14 days ago"),
-      include_unknown_senders: z.boolean().default(false).describe("Also show e-mails from addresses not recorded on a supplier"),
+      include_unknown_senders: z.boolean().default(false).describe("Also show e-mails from addresses not recorded on a " +
+        "supplier (refused when the owner's mailbox is personal)"),
       limit: z.number().int().min(1).max(50).default(20),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -498,7 +499,10 @@ export function buildMcpServer(store, { mailbox = null, mailDailyLimit = 30 } = 
     const sinceDate = since ? new Date(`${since}T00:00:00Z`) : new Date(Date.now() - 14 * 86400000);
     let msgs = await syncInbox(sinceDate, 50);
     if (supplier_id) msgs = msgs.filter((m) => m.supplier?.id === supplier_id);
-    else if (!include_unknown_senders) msgs = msgs.filter((m) => m.supplier);
+    else if (include_unknown_senders && !allowUnknownSenders) {
+      throw new UserError("This mailbox is the owner's personal inbox: only e-mails from recorded suppliers can be read. " +
+        "Ask the owner for the supplier's address and save it with update_supplier.");
+    } else if (!include_unknown_senders) msgs = msgs.filter((m) => m.supplier);
     msgs = msgs.slice(-limit).reverse();
     return { mailbox: mailbox.address, count: msgs.length, messages: msgs.map(({ uid, ...m }) => m) };
   }));
