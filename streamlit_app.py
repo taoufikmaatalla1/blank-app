@@ -6,7 +6,7 @@ import json
 
 import streamlit as st
 
-from pilot import connections, db, ui
+from pilot import connections, db, remote, ui
 from pilot.integrations import mailer
 from pilot.views import (checklist, competition, customer_orders, dashboard, fba, listings,
                          products, purchases, quotes, research, treasury)
@@ -75,8 +75,11 @@ with st.sidebar:
                                   "signature": signature})
                 st.rerun()
     with st.expander(t("💾 Backup")):
-        st.caption(t("Streamlit Cloud erases the data when the app restarts. Download a backup after "
-                   "making changes."))
+        if remote.enabled():
+            st.caption(t("Your data is saved in the shared database on Hostinger (also used by your agent)."))
+        else:
+            st.caption(t("Streamlit Cloud erases the data when the app restarts. Download a backup after "
+                         "making changes."))
         st.download_button(t("Download backup (JSON)"), json.dumps(db.snapshot(), indent=2, default=str),
                            file_name="tasoh-seller-backup.json", mime="application/json")
         up = st.file_uploader(t("Restore backup"), type="json")

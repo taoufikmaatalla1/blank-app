@@ -4,7 +4,9 @@
   "description": "MCP server and shared database API for TASOH Seller (Alibaba sourcing + Amazon UK selling).",
   "type": "module",
   "main": "index.js",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node index.js",
     "test": "node --test --no-warnings test/*.test.js"
@@ -13,6 +15,6 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "5.2.1",
     "mysql2": "3.25.0",
-    "zod": "3.25.76"
+    "zod": "^4.6.7"
   }
 }

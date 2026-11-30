@@ -121,10 +121,10 @@ class Ctx:
 
 def load() -> Ctx:
     settings = db.get_settings()
-    products = db.records("products")
-    ctx = Ctx(settings=settings, products=products, suppliers=db.read("suppliers"),
-              orders=db.read("orders"), listings=db.read("listings"),
-              checklist=db.read("checklist").sort_values("sort"))
+    t = db.read_many(["products", "suppliers", "orders", "listings", "checklist"])
+    products = t["products"].to_dict("records")
+    ctx = Ctx(settings=settings, products=products, suppliers=t["suppliers"], orders=t["orders"],
+              listings=t["listings"], checklist=t["checklist"].sort_values("sort"))
     ctx.econ = {p["id"]: calc.unit_economics(p, settings) for p in products}
     return ctx
 

@@ -28,6 +28,8 @@ FR: dict[str, str] = {
     "Streamlit Cloud erases the data when the app restarts. Download a backup after making changes.":
         "Streamlit Cloud efface les données quand l'application redémarre. Téléchargez une sauvegarde "
         "après vos modifications.",
+    "Your data is saved in the shared database on Hostinger (also used by your agent).":
+        "Vos données sont enregistrées dans la base partagée sur Hostinger (utilisée aussi par votre agent).",
     "Download backup (JSON)": "Télécharger la sauvegarde (JSON)",
     "Restore backup": "Restaurer une sauvegarde",
     "Restore from file": "Restaurer ce fichier",

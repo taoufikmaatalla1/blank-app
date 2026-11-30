@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import seed
+from . import remote, seed
 
 DB_PATH = Path(os.environ.get("PILOT_DB", Path(__file__).resolve().parent.parent / "data" / "pilot.db"))
 
@@ -77,6 +77,11 @@ def connect() -> Iterator[sqlite3.Connection]:
 
 
 def init(force_seed: bool = False) -> None:
+    if remote.enabled():
+        info = remote.call("init")
+        if force_seed or info.get("empty"):
+            load_snapshot(seed.snapshot())
+        return
     with connect() as con:
         con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
         for table, cols in SCHEMA.items():
@@ -92,6 +97,8 @@ def init(force_seed: bool = False) -> None:
 
 
 def get_settings() -> dict:
+    if remote.enabled():
+        return {**seed.DEFAULT_SETTINGS, **remote.call("get_settings")}
     with connect() as con:
         rows = con.execute("SELECT key, value FROM settings").fetchall()
     out = dict(seed.DEFAULT_SETTINGS)
@@ -100,6 +107,9 @@ def get_settings() -> dict:
 
 
 def save_settings(values: dict) -> None:
+    if remote.enabled():
+        remote.call("save_settings", values=values)
+        return
     with connect() as con:
         con.executemany(
             "INSERT INTO settings(key, value) VALUES(?, ?) "
@@ -109,6 +119,8 @@ def save_settings(values: dict) -> None:
 
 
 def read(table: str) -> pd.DataFrame:
+    if remote.enabled():
+        return _frame(table, remote.call("read", table=table))
     cols = ["id", *SCHEMA[table]]
     with connect() as con:
         df = pd.read_sql_query(f"SELECT {', '.join(cols)} FROM {table} ORDER BY id", con)
@@ -117,6 +129,24 @@ def read(table: str) -> pd.DataFrame:
 
 def records(table: str) -> list[dict]:
     return read(table).to_dict("records")
+
+
+def _frame(table: str, rows: list[dict]) -> pd.DataFrame:
+    """Rows from the server as a DataFrame shaped like a local read (numbers as numbers)."""
+    cols = ["id", *SCHEMA[table]]
+    df = pd.DataFrame(rows, columns=cols)
+    for c in cols:
+        if c == "id" or SCHEMA[table].get(c) in ("REAL", "INTEGER"):
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def read_many(tables: list[str]) -> dict[str, pd.DataFrame]:
+    """Several tables at once: one request to the server instead of one per table."""
+    if remote.enabled():
+        data = remote.call("read_many", tables=list(tables))
+        return {t: _frame(t, data.get(t, [])) for t in tables}
+    return {t: read(t) for t in tables}
 
 
 def _clean(value):
@@ -134,6 +164,12 @@ def _clean(value):
 
 def write(table: str, df: pd.DataFrame) -> None:
     """Replace the table's contents with `df` (keeps ids that are present)."""
+    if remote.enabled():
+        cols = ["id", *SCHEMA[table]]
+        rows = [{c: _clean(v) for c, v in zip(cols, row)}
+                for row in df.reindex(columns=cols).itertuples(index=False, name=None)]
+        remote.call("write", table=table, rows=rows)
+        return
     cols = ["id", *SCHEMA[table]]
     df = df.reindex(columns=cols)
     rows = [tuple(_clean(v) for v in row) for row in df.itertuples(index=False, name=None)]
@@ -145,6 +181,9 @@ def write(table: str, df: pd.DataFrame) -> None:
 
 
 def insert(table: str, values: dict) -> int:
+    if remote.enabled():
+        return int(remote.call("insert", table=table,
+                               values={c: _clean(v) for c, v in values.items() if c in SCHEMA[table]}))
     cols = [c for c in values if c in SCHEMA[table]]
     with connect() as con:
         cur = con.execute(
@@ -155,6 +194,10 @@ def insert(table: str, values: dict) -> int:
 
 
 def update(table: str, row_id: int, values: dict) -> None:
+    if remote.enabled():
+        remote.call("update", table=table, id=int(row_id),
+                    values={c: _clean(v) for c, v in values.items() if c in SCHEMA[table]})
+        return
     cols = [c for c in values if c in SCHEMA[table]]
     if not cols:
         return
@@ -166,6 +209,9 @@ def update(table: str, row_id: int, values: dict) -> None:
 
 
 def delete(table: str, row_id: int) -> None:
+    if remote.enabled():
+        remote.call("delete", table=table, id=int(row_id))
+        return
     with connect() as con:
         con.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
         if table == "products":
@@ -179,6 +225,12 @@ def snapshot() -> dict:
 
 
 def load_snapshot(data: dict) -> None:
+    if remote.enabled():
+        remote.call("clear_settings")
+        save_settings({**seed.DEFAULT_SETTINGS, **data.get("settings", {})})
+        for table in SCHEMA:
+            write(table, pd.DataFrame(data.get(table, []), columns=["id", *SCHEMA[table]]))
+        return
     with connect() as con:
         con.execute("DELETE FROM settings")
     save_settings({**seed.DEFAULT_SETTINGS, **data.get("settings", {})})
@@ -198,6 +250,9 @@ def _init_private(con: sqlite3.Connection) -> None:
 
 
 def get_secret(key: str, default=None):
+    if remote.enabled():
+        value = remote.call("get_secret", key=key)
+        return default if value is None else value
     with connect() as con:
         _init_private(con)
         row = con.execute("SELECT value FROM secrets WHERE key = ?", (key,)).fetchone()
@@ -205,6 +260,9 @@ def get_secret(key: str, default=None):
 
 
 def set_secret(key: str, value) -> None:
+    if remote.enabled():
+        remote.call("set_secret", key=key, value=value)
+        return
     with connect() as con:
         _init_private(con)
         con.execute("INSERT INTO secrets(key, value) VALUES(?, ?) "
@@ -213,6 +271,9 @@ def set_secret(key: str, value) -> None:
 
 def add_event(source: str, kind: str, dedup_key: str, payload: str) -> bool:
     """Store a webhook event. Returns False if it was already received (duplicate)."""
+    if remote.enabled():
+        return bool(remote.call("add_event", values={"source": source, "kind": kind,
+                                                     "dedup_key": dedup_key, "payload": payload}))
     from datetime import datetime, timezone
     with connect() as con:
         _init_private(con)
@@ -224,6 +285,9 @@ def add_event(source: str, kind: str, dedup_key: str, payload: str) -> bool:
 
 
 def events(limit: int = 50) -> pd.DataFrame:
+    if remote.enabled():
+        return pd.DataFrame(remote.call("events", limit=limit),
+                            columns=["id", "source", "kind", "received_at", "payload"])
     with connect() as con:
         _init_private(con)
         return pd.read_sql_query(

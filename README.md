@@ -99,6 +99,22 @@ Interactive docs: http://localhost:8000/docs. Send `X-API-Key: your-key` on ever
 Alibaba only sends webhooks to an HTTPS URL with an OV or EV certificate, so the API must
 be deployed to a real server for events to arrive.
 
+## AI agent access (MCP) and shared database
+
+`mcp-server/` is a Node.js server, deployed on Hostinger, that gives an AI agent the same
+actions as the app (dashboard, products, margins, suppliers, quotes, purchase orders, payments,
+checklist) over MCP, and stores everything in MySQL.
+
+- MCP address: `https://<server>/mcp` with the header `Authorization: Bearer <token>`,
+  or `https://<server>/mcp/<token>` for agents that only accept a URL.
+- The agent cannot pay, send messages or publish on Amazon: it drafts and records.
+- Server settings (Hostinger environment variables): `MCP_TOKEN`, `DB_HOST`, `DB_PORT`,
+  `DB_NAME`, `DB_USER`, `DB_PASSWORD`.
+- To make the Streamlit app use the same database, add to its secrets:
+  `PILOT_REMOTE_URL = "https://<server>"` and `PILOT_REMOTE_TOKEN = "<token>"`.
+  Then restore your backup once to copy your data into the shared database.
+- Server tests: `cd mcp-server && npm install && npm test`.
+
 ## Tests
 
 ```

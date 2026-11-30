@@ -46,6 +46,9 @@ test("data API: settings, rows, unknown tables refused", async () => {
   const rows = (await db({ op: "read", table: "checklist" })).json.result;
   assert.equal(rows[0].done, 1);
   assert.equal((await db({ op: "read", table: "users; DROP TABLE x" })).status, 400);
+  const many = (await db({ op: "read_many", tables: ["checklist", "products"] })).json.result;
+  assert.equal(many.checklist.length, 1);
+  assert.deepEqual(many.products, []);
   await db({ op: "set_secret", key: "k", value: { a: 1 } });
   assert.deepEqual((await db({ op: "get_secret", key: "k" })).json.result, { a: 1 });
   assert.equal((await db({ op: "add_event", values: { source: "s", kind: "1", dedup_key: "d", payload: "{}" } })).json.result, true);

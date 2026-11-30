@@ -80,6 +80,11 @@ export async function createApp(env = process.env) {
       switch (op) {
         case "init": result = await store.init(); break;
         case "read": result = await store.read(table, where || {}); break;
+        case "read_many": {
+          result = {};
+          for (const t of req.body.tables || []) result[t] = await store.read(t);
+          break;
+        }
         case "write": await store.write(table, rows || []); break;
         case "insert": result = await store.insert(table, values || {}); break;
         case "update": await store.update(table, Number(id), values || {}); break;
