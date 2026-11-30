@@ -52,7 +52,7 @@ function wrap(fn) {
     try {
       return ok(await fn(args));
     } catch (e) {
-      if (e instanceof UserError) return fail(e.message);
+      if (e instanceof UserError || e?.constructor?.name === "MailError") return fail(e.message);
       console.error(e);
       return fail("Internal error: " + e.message);
     }

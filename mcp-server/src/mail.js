@@ -68,6 +68,18 @@ export async function parseMessage(source) {
   };
 }
 
+export class MailError extends Error {}
+
+// Turn a mail server error into a message the owner can act on.
+export function describe(e, protocol) {
+  const detail = [e.responseText, e.response, e.serverResponseCode, e.code].filter(Boolean).join(" | ");
+  if (e.authenticationFailed || e.code === "EAUTH" || /auth|credentials|password|login/i.test(detail)) {
+    return `The mailbox refused the login (${protocol}). For Gmail, MAIL_PASSWORD must be a 16-letter app password ` +
+      `(Google account → Security → App passwords), not the normal password. Server said: ${detail || e.message}`;
+  }
+  return `${protocol} error: ${detail || e.message}`;
+}
+
 // Real mailbox. Tests replace it with a fake that has the same two methods.
 export class Mailbox {
   constructor(cfg) {
@@ -88,7 +100,12 @@ export class Mailbox {
       from: this.cfg.fromName ? { name: this.cfg.fromName, address: this.cfg.address } : this.cfg.address,
       to, subject, text, ...(inReplyTo ? { inReplyTo, references: [inReplyTo] } : {}),
     };
-    const info = await transport.sendMail(mail);
+    let info;
+    try {
+      info = await transport.sendMail(mail);
+    } catch (e) {
+      throw new MailError(describe(e, "SMTP"));
+    }
     // Keep a copy in the mailbox's Sent folder (SMTP alone does not), so the owner sees it in webmail.
     if (this.cfg.saveSent) try {
       const MailComposer = (await import("nodemailer/lib/mail-composer")).default;
@@ -124,7 +141,11 @@ export class Mailbox {
     const { ImapFlow } = await import("imapflow");
     const client = new ImapFlow({ host: this.cfg.imap.host, port: this.cfg.imap.port, secure: true,
       auth: { user: this.cfg.address, pass: this.cfg.password }, logger: false });
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (e) {
+      throw new MailError(describe(e, "IMAP"));
+    }
     try {
       return await fn(client);
     } finally {

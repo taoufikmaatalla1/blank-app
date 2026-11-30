@@ -146,3 +146,9 @@ test("without a mailbox the e-mail tools explain what is missing", async () => {
   assert.match(r.content[0].text, /not set up/);
   await cl.close(); srv.close(); bare.close();
 });
+
+test("mail server errors are explained", async () => {
+  const { describe } = await import("../src/mail.js");
+  assert.match(describe({ authenticationFailed: true, responseText: "Invalid credentials (Failure)" }, "IMAP"), /16-letter app password/);
+  assert.match(describe({ code: "ECONNREFUSED", message: "connect refused" }, "SMTP"), /SMTP error: ECONNREFUSED/);
+});
