@@ -112,6 +112,10 @@ class Store {
     });
   }
 
+  async kvDelete(table, key) {
+    await this.d.run(`DELETE FROM ${table} WHERE \`key\` = ?`, [key]);
+  }
+
   async settings() {
     const rows = await this.d.all("SELECT `key`, value FROM settings");
     const out = { ...SCHEMA.default_settings };

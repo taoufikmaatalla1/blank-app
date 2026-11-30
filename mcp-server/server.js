@@ -5,11 +5,17 @@
 //   GET  /health         liveness check (no secret needed)
 // Every route except /health needs the secret token (env MCP_TOKEN):
 //   Authorization: Bearer <token>   or   X-API-Key: <token>   or   /mcp/<token>
+// /mcp also accepts OAuth 2.1 access tokens (for clients that require OAuth, such as Claude
+// Console agents): when PUBLIC_URL is set, the server is its own authorization server and the
+// owner approves a client by typing the access key on /authorize.
 
 import { timingSafeEqual } from "node:crypto";
 
 import express from "express";
+import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+
+import { authorizePage, TasohOAuthProvider } from "./src/oauth.js";
 
 import { openStore, UserError } from "./src/store.js";
 import { buildMcpServer } from "./src/tools.js";
@@ -19,6 +25,7 @@ export async function createApp(env = process.env) {
   const store = await openStore(env);
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", 1); // one proxy (Hostinger) in front: real client IPs for rate limiting
   app.use(express.json({ limit: "5mb" }));
 
   const same = (a, b) => {
@@ -35,6 +42,48 @@ export async function createApp(env = process.env) {
     if (!token) return res.status(503).json({ error: "Server not configured: set MCP_TOKEN." });
     if (!authorized(req)) return res.status(401).json({ error: "Missing or invalid token." });
     next();
+  };
+
+  // ------------------------------------------------------------ OAuth (optional)
+  const publicUrl = (env.PUBLIC_URL || "").replace(/\/+$/, "");
+  const oauth = publicUrl && token ? new TasohOAuthProvider(store, token) : null;
+  const resourceMetadataUrl = oauth ? getOAuthProtectedResourceMetadataUrl(new URL(`${publicUrl}/mcp`)) : null;
+  if (oauth) {
+    app.use(mcpAuthRouter({
+      provider: oauth, issuerUrl: new URL(publicUrl), resourceServerUrl: new URL(`${publicUrl}/mcp`),
+      resourceName: "TASOH Seller", scopesSupported: ["tasoh"],
+    }));
+    app.post("/oauth/approve", express.urlencoded({ extended: false }), async (req, res) => {
+      try {
+        const r = await oauth.approve(req.body || {});
+        if (r.redirect) return res.redirect(302, r.redirect);
+        const client = await oauth.clientsStore.getClient(req.body.client_id);
+        const { key, decision, ...hidden } = req.body || {};
+        res.status(r.retry ? 401 : 400).type("html")
+          .send(authorizePage(client?.client_name || req.body.client_id || "", hidden, r.error));
+      } catch (e) {
+        console.error("OAuth approve error", e);
+        res.status(500).type("text").send("Authorization error");
+      }
+    });
+  }
+
+  // /mcp: the access key, or an OAuth access token issued above.
+  const mcpGuard = async (req, res, next) => {
+    if (!token) return res.status(503).json({ error: "Server not configured: set MCP_TOKEN." });
+    if (authorized(req)) return next();
+    const bearer = (req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+    if (oauth && bearer) {
+      try {
+        req.auth = await oauth.verifyAccessToken(bearer);
+        return next();
+      } catch { /* fall through to 401 */ }
+    }
+    if (resourceMetadataUrl) {
+      res.set("WWW-Authenticate",
+        `Bearer error="invalid_token", error_description="Missing or invalid token", resource_metadata="${resourceMetadataUrl}"`);
+    }
+    return res.status(401).json({ error: "Missing or invalid token." });
   };
 
   app.get("/", (req, res) => res.type("text/plain").send("TASOH Seller MCP server. POST /mcp with your token."));
@@ -67,10 +116,10 @@ export async function createApp(env = process.env) {
   };
   const notAllowed = (req, res) =>
     res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
-  app.post("/mcp", guard, mcp);
-  app.post("/mcp/:token", guard, mcp);
-  app.get(["/mcp", "/mcp/:token"], guard, notAllowed);
-  app.delete(["/mcp", "/mcp/:token"], guard, notAllowed);
+  app.post("/mcp", mcpGuard, mcp);
+  app.post("/mcp/:token", mcpGuard, mcp);
+  app.get(["/mcp", "/mcp/:token"], mcpGuard, notAllowed);
+  app.delete(["/mcp", "/mcp/:token"], mcpGuard, notAllowed);
 
   // ------------------------------------------------------------ data API for the Streamlit app
   app.post("/api/db", guard, async (req, res) => {
