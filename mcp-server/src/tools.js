@@ -59,7 +59,7 @@ function wrap(fn) {
   };
 }
 
-export function buildMcpServer(store) {
+export function buildMcpServer(store, { mailbox = null, mailDailyLimit = 30 } = {}) {
   const server = new McpServer(
     { name: "tasoh-seller", version: "1.0.0" },
     {
@@ -68,7 +68,10 @@ export function buildMcpServer(store) {
         "Journey per product: " + STAGES.join(" → ") + ". Start with get_dashboard. Money is in GBP (£) unless a " +
         "field ends in _usd. Supplier messages are drafted in English; you cannot send them or pay anything from " +
         "here: the owner sends messages (Alibaba or e-mail) and pays on Alibaba, then you record it " +
-        "(mark_message_sent, record_payment). Ask the owner before recording a payment or changing a price.",
+        "(mark_message_sent, record_payment). Ask the owner before recording a payment or changing a price. " +
+        "When e-mail is set up, send_email writes to a supplier's recorded address and read_inbox reads their " +
+        "replies (with PDF quotes); then use record_quote. Never create an order or record a payment without " +
+        "the owner's explicit approval.",
     },
   );
 
@@ -419,6 +422,113 @@ export function buildMcpServer(store) {
     await need(store, "orders", order_id, "order");
     await store.update("orders", order_id, fields);
     return store.get("orders", order_id);
+  }));
+
+  // ------------------------------------------------------------ e-mail with suppliers
+  const noMail = "E-mail is not set up on the server yet (the owner must add the purchasing mailbox).";
+  const stamp = (d = new Date()) => d.toISOString().slice(0, 19) + "+00:00";
+
+  async function syncInbox(sinceDate, limit = 50) {
+    const suppliers = (await store.read("suppliers")).filter((s) => s.email);
+    const byEmail = new Map(suppliers.map((s) => [s.email.trim().toLowerCase(), s]));
+    const msgs = await mailbox.fetch({ since: sinceDate, limit });
+    const logged = new Set((await store.read("messages")).map((m) => m.message_id).filter(Boolean));
+    const out = [];
+    for (const m of msgs) {
+      const sup = byEmail.get(m.from);
+      if (sup && m.message_id && !logged.has(m.message_id)) {
+        await store.insert("messages", { supplier_id: sup.id, product_id: sup.product_id, channel: "e-mail",
+          direction: "in", to_address: mailbox.address, subject: m.subject, body: m.text, status: "received",
+          sent_at: m.date ? stamp(new Date(m.date)) : stamp(), message_id: m.message_id });
+        logged.add(m.message_id);
+      }
+      out.push({ ...m, supplier: sup ? { id: sup.id, name: sup.name, product_id: sup.product_id, status: sup.status } : null });
+    }
+    return out;
+  }
+
+  server.registerTool("send_email", {
+    title: "E-mail a supplier",
+    description: "Send an e-mail to a supplier's recorded address (only that address; use update_supplier to set " +
+      "it). Logs the message and marks the supplier as contacted. Write in English. Limited per day. Do not use it " +
+      "to place an order or agree to pay: that needs the owner.",
+    inputSchema: {
+      supplier_id: z.number().int(),
+      subject: z.string().min(1).max(200),
+      body: z.string().min(1).max(20000),
+      reply_to_message_id: z.string().optional().describe("message_id of the supplier e-mail you are answering"),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, wrap(async ({ supplier_id, subject, body, reply_to_message_id }) => {
+    if (!mailbox) throw new UserError(noMail);
+    const s = await need(store, "suppliers", supplier_id, "supplier");
+    const to = (s.email || "").trim();
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) {
+      throw new UserError(`${s.name} has no valid e-mail address. Ask for it on Alibaba, then call update_supplier.`);
+    }
+    const day = today();
+    const sentToday = (await store.read("messages"))
+      .filter((m) => m.direction === "out" && m.channel === "e-mail" && String(m.sent_at || "").startsWith(day)).length;
+    if (sentToday >= mailDailyLimit) {
+      throw new UserError(`Daily limit reached (${mailDailyLimit} e-mails). Try again tomorrow.`);
+    }
+    const cleanSubject = subject.replace(/[\r\n]+/g, " ").trim();
+    const { message_id } = await mailbox.send({ to, subject: cleanSubject, text: body, inReplyTo: reply_to_message_id });
+    await store.insert("messages", { supplier_id, product_id: s.product_id, channel: "e-mail", direction: "out",
+      to_address: to, subject: cleanSubject, body, status: "sent", sent_at: stamp(), message_id });
+    if (["To contact", "Message ready"].includes(s.status)) await store.update("suppliers", supplier_id, { status: "Sent" });
+    return { sent: true, to, from: mailbox.address, message_id, supplier_status: (await store.get("suppliers", supplier_id)).status,
+      emails_left_today: mailDailyLimit - sentToday - 1 };
+  }));
+
+  server.registerTool("read_inbox", {
+    title: "Read supplier replies",
+    description: "Read recent e-mails in the purchasing mailbox from suppliers whose address is recorded, with the " +
+      "text of PDF/text attachments (quotes). Replies are logged in the message history. Use record_quote with " +
+      "the prices you find.",
+    inputSchema: {
+      supplier_id: z.number().int().optional().describe("Only this supplier's e-mails"),
+      since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, default 14 days ago"),
+      include_unknown_senders: z.boolean().default(false).describe("Also show e-mails from addresses not recorded on a supplier"),
+      limit: z.number().int().min(1).max(50).default(20),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, wrap(async ({ supplier_id, since, include_unknown_senders, limit }) => {
+    if (!mailbox) throw new UserError(noMail);
+    const sinceDate = since ? new Date(`${since}T00:00:00Z`) : new Date(Date.now() - 14 * 86400000);
+    let msgs = await syncInbox(sinceDate, 50);
+    if (supplier_id) msgs = msgs.filter((m) => m.supplier?.id === supplier_id);
+    else if (!include_unknown_senders) msgs = msgs.filter((m) => m.supplier);
+    msgs = msgs.slice(-limit).reverse();
+    return { mailbox: mailbox.address, count: msgs.length, messages: msgs.map(({ uid, ...m }) => m) };
+  }));
+
+  server.registerTool("list_pending_followups", {
+    title: "Suppliers to chase",
+    description: "Suppliers contacted (status 'Sent') who have not replied for at least `days` days, oldest first. " +
+      "Checks the mailbox for new replies first when e-mail is set up.",
+    inputSchema: { days: z.number().int().min(0).max(60).default(3) },
+    annotations: READ,
+  }, wrap(async ({ days }) => {
+    if (mailbox) {
+      try { await syncInbox(new Date(Date.now() - 30 * 86400000)); } catch (e) { console.warn("Inbox sync failed:", e.message); }
+    }
+    const msgs = await store.read("messages");
+    const nowMs = Date.now();
+    const out = [];
+    for (const s of await store.read("suppliers", {})) {
+      if (s.status !== "Sent") continue;
+      const mine = msgs.filter((m) => m.supplier_id === s.id);
+      const lastOut = mine.filter((m) => m.direction !== "in").map((m) => m.sent_at).sort().pop() || null;
+      const lastIn = mine.filter((m) => m.direction === "in").map((m) => m.sent_at).sort().pop() || null;
+      if (lastIn && (!lastOut || lastIn > lastOut)) continue;
+      const waited = lastOut ? Math.floor((nowMs - Date.parse(lastOut)) / 86400000) : null;
+      if (waited !== null && waited < days) continue;
+      out.push({ supplier_id: s.id, name: s.name, product_id: s.product_id, email: s.email || null,
+        can_email: Boolean(s.email), last_contact: lastOut, days_waiting: waited,
+        follow_up: s.email ? "send_email (Order follow-up or a reminder)" : "Remind on Alibaba (no e-mail recorded)" });
+    }
+    return out.sort((a, b) => (b.days_waiting ?? 999) - (a.days_waiting ?? 999));
   }));
 
   // ------------------------------------------------------------ checklist

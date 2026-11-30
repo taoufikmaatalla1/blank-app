@@ -15,14 +15,18 @@ import express from "express";
 import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
+import { Mailbox, mailConfig } from "./src/mail.js";
 import { authorizePage, TasohOAuthProvider } from "./src/oauth.js";
 
 import { openStore, UserError } from "./src/store.js";
 import { buildMcpServer } from "./src/tools.js";
 
-export async function createApp(env = process.env) {
+export async function createApp(env = process.env, { mailbox } = {}) {
   const token = env.MCP_TOKEN || "";
   const store = await openStore(env);
+  const mailCfg = mailConfig(env);
+  const mail = mailbox ?? (mailCfg ? new Mailbox(mailCfg) : null);
+  const mailOpts = { mailbox: mail, mailDailyLimit: mailCfg?.dailyLimit ?? Number(env.MAIL_DAILY_LIMIT || 30) };
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1); // one proxy (Hostinger) in front: real client IPs for rate limiting
@@ -90,7 +94,7 @@ export async function createApp(env = process.env) {
   app.get("/health", async (req, res) => {
     try {
       await store.read("checklist");
-      res.json({ ok: true, database: "ok" });
+      res.json({ ok: true, database: "ok", email: mail ? "configured" : "not configured" });
     } catch (e) {
       res.status(500).json({ ok: false, database: "error" });
     }
@@ -98,7 +102,7 @@ export async function createApp(env = process.env) {
 
   // ------------------------------------------------------------ MCP
   const mcp = async (req, res) => {
-    const server = buildMcpServer(store);
+    const server = buildMcpServer(store, mailOpts);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       transport.close();

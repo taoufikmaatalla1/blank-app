@@ -53,6 +53,7 @@ SCHEMA: dict[str, dict[str, str]] = {
     "messages": {
         "supplier_id": "INTEGER", "product_id": "INTEGER", "channel": "TEXT", "to_address": "TEXT",
         "subject": "TEXT", "body": "TEXT", "sent_at": "TEXT", "status": "TEXT",
+        "direction": "TEXT", "message_id": "TEXT",
     },
 }
 

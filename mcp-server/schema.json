@@ -96,7 +96,9 @@
    "subject": "TEXT",
    "body": "TEXT",
    "sent_at": "TEXT",
-   "status": "TEXT"
+   "status": "TEXT",
+   "direction": "TEXT",
+   "message_id": "TEXT"
   }
  },
  "supplier_statuses": [
