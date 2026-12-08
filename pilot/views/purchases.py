@@ -11,7 +11,7 @@ import streamlit as st
 from .. import db, ui
 from ..connections import alibaba_ready, show_error
 from ..integrations import AlibabaError, factory
-from ..i18n import from_display, options, t, to_display
+from ..i18n import from_display, options as tr_options, t, to_display
 
 ALIBABA_ORDERS_URL = "https://biz.alibaba.com/order/list.htm?role=buyer"
 
@@ -230,10 +230,10 @@ def render() -> None:
                 "unit_price_usd": st.column_config.NumberColumn(t("$/unit"), format="%.2f"),
                 "shipping_usd": st.column_config.NumberColumn(t("Shipping $"), format="%.2f"),
                 "total": st.column_config.NumberColumn(t("Total £"), format="£%.2f"),
-                "status": st.column_config.SelectboxColumn(t("Status"), options=options(db.ORDER_STATUSES),
+                "status": st.column_config.SelectboxColumn(t("Status"), options=tr_options(db.ORDER_STATUSES),
                                                            default=t("Draft"), required=True),
                 "paid_gbp": st.column_config.NumberColumn(t("Paid £"), format="%.2f"),
-                "payment_method": st.column_config.SelectboxColumn(t("Payment"), options=options(db.PAYMENT_METHODS)),
+                "payment_method": st.column_config.SelectboxColumn(t("Payment"), options=tr_options(db.PAYMENT_METHODS)),
                 "alibaba_trade_id": st.column_config.TextColumn(t("Alibaba order #")),
                 "tracking": t("Tracking"), "eta": st.column_config.DateColumn(t("ETA")),
                 "notes": t("Notes"),

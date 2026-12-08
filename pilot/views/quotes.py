@@ -9,7 +9,7 @@ import streamlit as st
 
 from .. import calc, db, messages, ui
 from ..integrations import mailer
-from ..i18n import from_display, options, t, table, to_display
+from ..i18n import from_display, options as tr_options, t, table, to_display
 
 
 def _log(supplier: dict, pid: int, channel: str, to: str, subject: str, body: str, status: str) -> None:
@@ -65,7 +65,7 @@ def render() -> None:
                           "lead_time_days", "url", "notes"],
             column_config={
                 "name": st.column_config.TextColumn(t("Supplier"), required=True),
-                "status": st.column_config.SelectboxColumn(t("Status"), options=options(db.SUPPLIER_STATUSES),
+                "status": st.column_config.SelectboxColumn(t("Status"), options=tr_options(db.SUPPLIER_STATUSES),
                                                            default=t("To contact"), required=True),
                 "email": st.column_config.TextColumn(t("E-mail")),
                 "contact": t("Contact"),

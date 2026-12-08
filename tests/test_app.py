@@ -78,3 +78,26 @@ class ConnectionsConfigured(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PagesWithData(unittest.TestCase):
+    """Every page, in both languages, with orders, quotes and messages in the database."""
+
+    def test_every_page_with_real_data(self):
+        from pilot import db
+        db.init(force_seed=True)
+        sid = db.insert("suppliers", {"product_id": 1, "name": "Ningbo", "status": "Selected", "email": "a@b.cn",
+                                      "unit_price_usd": 2.0, "moq": 200, "shipping_usd": 50})
+        db.insert("suppliers", {"product_id": 1, "name": "Yiwu", "status": "Quote received", "unit_price_usd": 2.4})
+        for status in ("Paid", "Awaiting payment", "Shipped"):
+            db.insert("orders", {"product_id": 1, "supplier_id": sid, "order_date": "2026-12-01", "qty": 200,
+                                 "unit_price_usd": 2.0, "shipping_usd": 50, "status": status, "paid_gbp": 100,
+                                 "payment_method": "Alibaba Trade Assurance", "alibaba_trade_id": "123"})
+        db.insert("messages", {"supplier_id": sid, "product_id": 1, "channel": "e-mail", "direction": "in",
+                               "subject": "Quote", "body": "USD 2", "status": "received", "sent_at": "2026-12-01T10:00:00+00:00"})
+        db.update("listings", 1, {"status": "Published"})
+        for lang in ("en", "fr"):
+            for view in VIEWS:
+                with self.subTest(view=view, lang=lang):
+                    at = AppTest.from_string(_page(view, lang), default_timeout=30).run()
+                    self.assertFalse(at.exception, f"{view}/{lang}: {[e.message for e in at.exception]}")
